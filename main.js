@@ -6,6 +6,97 @@ const os = require('os');
 
 let mainWindow;
 let adbProcess = null;
+let adbPath = null;
+
+// Find ADB on the system
+function findAdb() {
+  console.log('🔍 Looking for ADB...');
+  
+  const userProfile = process.env.USERPROFILE || '';
+  const possiblePaths = [
+    // Your Downloads folder (where you have it)
+    path.join(userProfile, 'Downloads', 'platform-tools', 'adb.exe'),
+    path.join(userProfile, 'Downloads', 'adb.exe'),
+    // Common locations
+    'C:\\android-sdk\\adb.exe',
+    'C:\\android-sdk\\platform-tools\\adb.exe',
+    'C:\\Android\\platform-tools\\adb.exe',
+    'C:\\Program Files\\Android\\platform-tools\\adb.exe',
+    path.join(userProfile, 'AppData', 'Local', 'Android', 'Sdk', 'platform-tools', 'adb.exe'),
+    path.join(userProfile, 'Android', 'Sdk', 'platform-tools', 'adb.exe'),
+  ];
+  
+  for (const p of possiblePaths) {
+    try {
+      if (fs.existsSync(p)) {
+        console.log('✅ ADB found at:', p);
+        return p;
+      }
+    } catch (e) {}
+  }
+  
+  // Try to find with where command
+  try {
+    const { stdout } = require('child_process').execSync('where adb 2>nul', { encoding: 'utf8' });
+    const lines = stdout.split('\n').filter(line => line.trim());
+    if (lines.length > 0) {
+      console.log('✅ ADB found in PATH:', lines[0]);
+      return lines[0];
+    }
+  } catch (e) {}
+  
+  console.log('❌ ADB not found');
+  return null;
+}
+
+function getAdbPath() {
+  if (!adbPath) {
+    adbPath = findAdb();
+  }
+  return adbPath;
+}
+
+// Run ADB command with full path
+function runAdbCommand(command, deviceId = null) {
+  return new Promise((resolve) => {
+    const adb = getAdbPath();
+    if (!adb) {
+      resolve({ 
+        success: false, 
+        error: 'ADB not found. Please install Android Platform Tools.',
+        output: '',
+        stderr: ''
+      });
+      return;
+    }
+    
+    let cmd = `"${adb}"`;
+    if (deviceId) {
+      cmd += ` -s ${deviceId}`;
+    }
+    cmd += ` ${command}`;
+    
+    console.log('▶️ Executing:', cmd);
+    
+    exec(cmd, { maxBuffer: 1024 * 1024 * 10 }, (error, stdout, stderr) => {
+      if (error) {
+        resolve({ 
+          success: false, 
+          error: error.message,
+          output: stdout,
+          stderr: stderr
+        });
+      } else {
+        resolve({ 
+          success: true, 
+          output: stdout,
+          stderr: stderr,
+          error: null
+        });
+      }
+    });
+  });
+}
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -25,8 +116,8 @@ function createWindow() {
 
   mainWindow.loadFile('index.html');
   
-  // Dev tools - remove in production
-  // mainWindow.webContents.openDevTools();
+  // Open DevTools for debugging
+  mainWindow.webContents.openDevTools();
 
   mainWindow.on('closed', () => {
     mainWindow = null;
@@ -44,96 +135,80 @@ function killAdbProcess() {
 
 // Check if ADB is installed
 ipcMain.handle('check-adb', async () => {
-  return new Promise((resolve) => {
-    exec('adb version', (error, stdout) => {
-      if (error) {
-        resolve({ installed: false, error: 'ADB not found. Please install Android SDK Platform Tools.' });
-      } else {
-        const versionMatch = stdout.match(/Android Debug Bridge version ([\d.]+)/);
-        resolve({ 
-          installed: true, 
-          version: versionMatch ? versionMatch[1] : 'unknown',
-          path: getAdbPath()
-        });
-      }
-    });
-  });
-});
-
-function getAdbPath() {
-  // Common ADB locations on Windows
-  const possiblePaths = [
-    'C:\\Android\\platform-tools\\adb.exe',
-    'C:\\Program Files\\Android\\platform-tools\\adb.exe',
-    'C:\\Users\\' + os.userInfo().username + '\\AppData\\Local\\Android\\Sdk\\platform-tools\\adb.exe'
-  ];
+  console.log('🔍 Checking ADB installation...');
   
-  for (const path of possiblePaths) {
-    if (fs.existsSync(path)) {
-      return path;
-    }
+  const adb = getAdbPath();
+  if (!adb) {
+    return { 
+      installed: false, 
+      error: 'ADB not found. Please install Android Platform Tools.' 
+    };
   }
-  return 'adb'; // Assume it's in PATH
-}
+  
+  const result = await runAdbCommand('version');
+  if (result.success) {
+    const versionMatch = result.output.match(/Android Debug Bridge version ([\d.]+)/);
+    return { 
+      installed: true, 
+      version: versionMatch ? versionMatch[1] : 'unknown',
+      path: adb
+    };
+  } else {
+    return { 
+      installed: false, 
+      error: 'ADB found but not working: ' + result.error 
+    };
+  }
+});
 
 // Get connected devices
 ipcMain.handle('get-devices', async () => {
-  return new Promise((resolve) => {
-    exec('adb devices -l', (error, stdout) => {
-      if (error) {
-        resolve({ success: false, error: error.message, devices: [] });
-        return;
-      }
+  console.log('🔍 Scanning for devices...');
+  
+  const result = await runAdbCommand('devices -l');
+  
+  if (!result.success) {
+    return { success: false, error: result.error, devices: [] };
+  }
+  
+  const lines = result.output.split('\n').filter(line => line.trim());
+  const devices = [];
+  
+  for (let i = 1; i < lines.length; i++) {
+    const parts = lines[i].trim().split(/\s+/);
+    if (parts.length >= 2) {
+      const deviceInfo = {
+        id: parts[0],
+        status: parts[1],
+        model: '',
+        product: '',
+        manufacturer: ''
+      };
       
-      const lines = stdout.split('\n').filter(line => line.trim());
-      const devices = [];
-      
-      for (let i = 1; i < lines.length; i++) {
-        const parts = lines[i].trim().split(/\s+/);
-        if (parts.length >= 2 && parts[1] === 'device') {
-          const deviceInfo = {
-            id: parts[0],
-            status: parts[1],
-            model: '',
-            product: '',
-            manufacturer: ''
-          };
-          
-          // Parse device info
-          for (let j = 2; j < parts.length; j++) {
-            if (parts[j].startsWith('model:')) {
-              deviceInfo.model = parts[j].substring(6);
-            }
-            if (parts[j].startsWith('product:')) {
-              deviceInfo.product = parts[j].substring(8);
-            }
-          }
-          
-          devices.push(deviceInfo);
+      // Parse device info
+      for (let j = 2; j < parts.length; j++) {
+        if (parts[j].startsWith('model:')) {
+          deviceInfo.model = parts[j].substring(6);
+        }
+        if (parts[j].startsWith('product:')) {
+          deviceInfo.product = parts[j].substring(8);
         }
       }
       
-      resolve({ success: true, devices });
-    });
-  });
+      // Only add if device is connected/authorized
+      if (deviceInfo.status === 'device' || deviceInfo.status === 'unauthorized') {
+        devices.push(deviceInfo);
+      }
+    }
+  }
+  
+  console.log(`✅ Found ${devices.length} device(s)`);
+  return { success: true, devices };
 });
 
 // Execute ADB command
 ipcMain.handle('adb-command', async (event, command, deviceId) => {
-  return new Promise((resolve) => {
-    const cmd = deviceId 
-      ? `adb -s ${deviceId} ${command}`
-      : `adb ${command}`;
-    
-    exec(cmd, { maxBuffer: 1024 * 1024 * 10 }, (error, stdout, stderr) => {
-      resolve({
-        success: !error,
-        output: stdout,
-        error: error ? error.message : null,
-        stderr: stderr
-      });
-    });
-  });
+  return await runAdbCommand(command, deviceId);
 });
 
 // Get device system info
@@ -147,22 +222,17 @@ ipcMain.handle('get-device-info', async (event, deviceId) => {
     buildNumber: 'shell getprop ro.build.display.id',
     securityPatch: 'shell getprop ro.build.version.security_patch',
     bootloader: 'shell getprop ro.bootloader',
-    cpu: 'shell cat /proc/cpuinfo | grep "Hardware" | head -1',
-    cores: 'shell cat /proc/cpuinfo | grep processor | wc -l',
-    memory: 'shell cat /proc/meminfo | grep MemTotal',
-    battery: 'shell dumpsys battery',
-    display: 'shell wm size',
-    density: 'shell wm density'
+    memory: 'shell cat /proc/meminfo | grep MemTotal'
   };
 
   const results = {};
   
   for (const [key, cmd] of Object.entries(commands)) {
-    const result = await ipcMain.emit('adb-command', { 
-      command: cmd, 
-      deviceId 
-    });
-    results[key] = result;
+    const result = await runAdbCommand(cmd, deviceId);
+    results[key] = { 
+      output: result.success ? result.output.trim() : 'Unknown',
+      error: result.error
+    };
   }
   
   return results;
@@ -170,130 +240,104 @@ ipcMain.handle('get-device-info', async (event, deviceId) => {
 
 // Get battery info
 ipcMain.handle('get-battery-info', async (event, deviceId) => {
-  return new Promise((resolve) => {
-    const cmd = `adb -s ${deviceId} shell dumpsys battery`;
-    exec(cmd, (error, stdout) => {
-      if (error) {
-        resolve(null);
-        return;
-      }
-      
-      const info = {};
-      const lines = stdout.split('\n');
-      for (const line of lines) {
-        if (line.includes(':')) {
-          const [key, value] = line.split(':').map(s => s.trim());
-          info[key] = value;
-        }
-      }
-      resolve(info);
-    });
-  });
+  const result = await runAdbCommand('shell dumpsys battery', deviceId);
+  
+  if (!result.success) {
+    return null;
+  }
+  
+  const info = {};
+  const lines = result.output.split('\n');
+  for (const line of lines) {
+    if (line.includes(':')) {
+      const [key, value] = line.split(':').map(s => s.trim());
+      info[key] = value;
+    }
+  }
+  return info;
 });
 
 // Get real-time telemetry
 ipcMain.handle('get-telemetry', async (event, deviceId) => {
-  return new Promise((resolve) => {
-    const commands = {
-      cpu: `adb -s ${deviceId} shell top -n 1 -b | head -5`,
-      mem: `adb -s ${deviceId} shell dumpsys meminfo | grep "Total RAM"`,
-      temp: `adb -s ${deviceId} shell cat /sys/class/thermal/thermal_zone*/temp | head -1`
-    };
-    
-    // Simple telemetry data
-    exec(`adb -s ${deviceId} shell dumpsys cpuinfo`, (error, stdout) => {
-      if (error) {
-        resolve({});
-        return;
+  const result = await runAdbCommand('shell dumpsys cpuinfo', deviceId);
+  
+  if (!result.success) {
+    return { cpuUsage: 0 };
+  }
+  
+  const lines = result.output.split('\n');
+  let total = 0;
+  let count = 0;
+  
+  for (const line of lines) {
+    if (line.includes('%')) {
+      const match = line.match(/(\d+)%/);
+      if (match) {
+        total += parseInt(match[1]);
+        count++;
       }
-      
-      // Parse CPU info
-      const lines = stdout.split('\n');
-      let total = 0;
-      let count = 0;
-      
-      for (const line of lines) {
-        if (line.includes('%')) {
-          const match = line.match(/(\d+)%/);
-          if (match) {
-            total += parseInt(match[1]);
-            count++;
-          }
-        }
-      }
-      
-      const cpuUsage = count > 0 ? Math.round(total / count) : 0;
-      
-      resolve({
-        cpuUsage: cpuUsage,
-        timestamp: Date.now()
-      });
-    });
-  });
+    }
+  }
+  
+  const cpuUsage = count > 0 ? Math.round(total / count) : 0;
+  
+  return {
+    cpuUsage: cpuUsage,
+    timestamp: Date.now()
+  };
 });
 
 // Get logcat
 ipcMain.handle('get-logcat', async (event, deviceId, filter = '') => {
-  return new Promise((resolve) => {
-    const cmd = `adb -s ${deviceId} logcat -d ${filter}`;
-    exec(cmd, { maxBuffer: 1024 * 1024 * 10 }, (error, stdout) => {
-      resolve({
-        success: !error,
-        logs: stdout,
-        error: error ? error.message : null
-      });
-    });
-  });
+  const result = await runAdbCommand(`logcat -d ${filter}`, deviceId);
+  
+  return {
+    success: result.success,
+    logs: result.success ? result.output : 'No logs available',
+    error: result.error
+  };
 });
 
 // Clear logcat
 ipcMain.handle('clear-logcat', async (event, deviceId) => {
-  return new Promise((resolve) => {
-    exec(`adb -s ${deviceId} logcat -c`, (error) => {
-      resolve({ success: !error });
-    });
-  });
+  const result = await runAdbCommand('logcat -c', deviceId);
+  return { success: result.success };
 });
 
 // Run diagnostic test
 ipcMain.handle('run-diagnostic', async (event, deviceId, testType) => {
-  return new Promise((resolve) => {
-    const tests = {
-      cpu: 'shell cat /proc/cpuinfo',
-      memory: 'shell dumpsys meminfo',
-      battery: 'shell dumpsys battery',
-      network: 'shell dumpsys connectivity',
-      display: 'shell dumpsys display',
-      audio: 'shell dumpsys audio',
-      sensors: 'shell dumpsys sensorservice',
-      storage: 'shell df -h'
-    };
-    
-    const command = tests[testType] || tests.cpu;
-    exec(`adb -s ${deviceId} ${command}`, { maxBuffer: 1024 * 1024 * 10 }, (error, stdout) => {
-      resolve({
-        success: !error,
-        testType,
-        output: stdout,
-        error: error ? error.message : null
-      });
-    });
-  });
+  const tests = {
+    cpu: 'shell cat /proc/cpuinfo',
+    memory: 'shell dumpsys meminfo',
+    battery: 'shell dumpsys battery',
+    network: 'shell dumpsys connectivity',
+    display: 'shell dumpsys display',
+    audio: 'shell dumpsys audio',
+    sensors: 'shell dumpsys sensorservice',
+    storage: 'shell df -h'
+  };
+  
+  const command = tests[testType] || tests.cpu;
+  const result = await runAdbCommand(command, deviceId);
+  
+  return {
+    success: result.success,
+    testType,
+    output: result.success ? result.output : 'Test failed',
+    error: result.error
+  };
 });
 
 // Run stress test
 ipcMain.handle('run-stress-test', async (event, deviceId, duration) => {
-  return new Promise((resolve) => {
-    // Simple stress test - run multiple processes
-    const stressCmd = `adb -s ${deviceId} shell "for i in 1 2 3 4 5 6; do yes > /dev/null & done; sleep ${duration}; pkill yes"`;
-    exec(stressCmd, (error, stdout, stderr) => {
-      resolve({
-        success: !error,
-        output: stdout,
-        error: error ? error.message : null
-      });
-    });
-  });
+  const stressCmd = `shell "for i in 1 2 3 4 5 6; do yes > /dev/null & done; sleep ${duration}; pkill yes"`;
+  const result = await runAdbCommand(stressCmd, deviceId);
+  
+  return {
+    success: result.success,
+    output: result.success ? result.output : 'Stress test failed',
+    error: result.error
+  };
 });
 
 app.whenReady().then(createWindow);

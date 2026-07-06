@@ -23,10 +23,10 @@
 
     <div class="device-selector-wrapper">
       <span class="selector-label">Device Input:</span>
-      <select class="device-select">
+      <select class="device-select" id="deviceSelect">
         <option value="none">⚠️ [No Connection Detected]</option>
       </select>
-      <span class="status-indicator disconnected">
+      <span class="status-indicator disconnected" id="statusIndicator">
         <span class="solid-dot"></span>
       </span>
     </div>
@@ -34,9 +34,9 @@
     <div class="header-actions">
       <div class="adb-link-info">
         <span class="link-label">ADB SHELL LINK:</span>
-        <span class="link-status text-rose">OFFLINE</span>
+        <span class="link-status text-rose" id="adbLinkStatus">OFFLINE</span>
       </div>
-      <button class="btn btn-connect">Initialize Link</button>
+      <button class="btn btn-connect" id="scanBtn">Initialize Link</button>
     </div>
   </header>
 
@@ -45,16 +45,16 @@
       <div class="nav-group">
         <p class="nav-title">OPERATIONAL LABS</p>
         
-        <button class="nav-item active">
+        <button class="nav-item active" data-test="cpu">
           <span>📊</span> Overview Dashboard
         </button>
-        <button class="nav-item">
+        <button class="nav-item" data-test="memory">
           <span>📈</span> Real-Time Telemetry
         </button>
-        <button class="nav-item">
+        <button class="nav-item" data-test="battery">
           <span>🛡️</span> One-Click Diagnostic
         </button>
-        <button class="nav-item">
+        <button class="nav-item" data-test="storage">
           <span>🔥</span> Stability Stress Lab
         </button>
         <button class="nav-item">
@@ -75,9 +75,12 @@
       </div>
 
       <div class="sidebar-footer">
-        <div class="footer-row"><span>ADB Version:</span><strong>1.0.41</strong></div>
+        <div class="footer-row"><span>ADB Version:</span><strong id="adbVersion">1.0.41</strong></div>
         <div class="footer-row"><span>Fastboot binary:</span><strong class="text-emerald">FOUND</strong></div>
-        <div class="footer-row"><span>Active Lab Work:</span><strong class="text-dark">IDLE</strong></div>
+        <div class="footer-row"><span>Active Lab Work:</span><strong id="connectionStatus" class="text-dark">IDLE</strong></div>
+        <div class="footer-row" style="margin-top:4px;border-top:1px solid #33415560;padding-top:4px;">
+          <span>Device:</span><strong id="selectedDeviceName">None</strong>
+        </div>
       </div>
     </aside>
 
@@ -86,27 +89,27 @@
       <section class="grid-cards-3">
         <div class="card bg-blur">
           <p class="card-label">Connected Device Model</p>
-          <h3 class="card-value-large text-dark">NO DEVICE CONNECTED</h3>
+          <h3 class="card-value-large" id="model">NO DEVICE CONNECTED</h3>
           <div class="card-footer-tags">
-            <span class="badge offline">Waiting for USB Hotplug</span>
-            <span class="card-sub-text">OS: --</span>
+            <span class="badge offline" id="deviceStatus">Waiting for USB Hotplug</span>
+            <span class="card-sub-text" id="androidVersion">OS: --</span>
           </div>
         </div>
 
         <div class="card bg-blur">
           <p class="card-label">Health Assessment Index</p>
-          <h3 class="card-value-large font-numeric text-dark">0%</h3>
+          <h3 class="card-value-large font-numeric" id="healthIndex">0%</h3>
           <div class="progress-bar-wrapper">
-            <div class="progress-bar" style="width: 0%;"></div>
+            <div class="progress-bar" id="healthBar" style="width: 0%;"></div>
           </div>
         </div>
 
         <div class="card bg-blur">
           <p class="card-label">Diagnostic Sweeps Today</p>
-          <h3 class="card-value-large">0 Devices</h3>
+          <h3 class="card-value-large" id="deviceCount">0 Devices</h3>
           <div class="card-footer-split">
-            <span>0 Pass // 0 Fail</span>
-            <span class="text-dark">Link Offline</span>
+            <span id="passFail">0 Pass // 0 Fail</span>
+            <span class="text-dark" id="linkStatus">Link Offline</span>
           </div>
         </div>
       </section>
@@ -114,23 +117,23 @@
       <section class="grid-cards-4">
         <div class="mini-card">
           <p class="card-label">CPU CORE LOAD</p>
-          <p class="mini-value text-dark">---</p>
-          <p class="card-sub-text">Device Offline</p>
+          <p class="mini-value" id="cpuUsage">---</p>
+          <p class="card-sub-text" id="cpuStatus">Device Offline</p>
         </div>
         <div class="mini-card">
           <p class="card-label">BATTERY CAPACITY</p>
-          <p class="mini-value text-dark">---</p>
-          <p class="card-sub-text">Device Offline</p>
+          <p class="mini-value" id="batteryLevel">---</p>
+          <p class="card-sub-text" id="batteryStatus">Device Offline</p>
         </div>
         <div class="mini-card">
           <p class="card-label">THERMAL CORE</p>
-          <p class="mini-value text-dark">---</p>
-          <p class="card-sub-text">Device Offline</p>
+          <p class="mini-value" id="temperature">---</p>
+          <p class="card-sub-text" id="tempStatus">Device Offline</p>
         </div>
         <div class="mini-card">
           <p class="card-label">MEMORY POOL</p>
-          <p class="mini-value text-dark">---</p>
-          <p class="card-sub-text">Device Offline</p>
+          <p class="mini-value" id="memoryUsage">---</p>
+          <p class="card-sub-text" id="memoryStatus">Device Offline</p>
         </div>
       </section>
 
@@ -138,8 +141,18 @@
         <div class="panel">
           <div class="panel-header">
             <h3>Live Device Kernel Stream</h3>
+            <div style="display:flex;gap:0.5rem;align-items:center;">
+              <select id="logFilter" class="filter-select">
+                <option value="ALL">All</option>
+                <option value="*:E">Errors</option>
+                <option value="*:W">Warnings</option>
+                <option value="*:I">Info</option>
+              </select>
+              <button id="clearLogcatBtn" class="btn btn-small">Clear</button>
+              <button id="refreshLogcatBtn" class="btn btn-small">↻</button>
+            </div>
           </div>
-          <div class="log-stream empty-state">
+          <div class="log-stream" id="logcatOutput">
             <div class="center-msg">[NO ACTIVE LINK ON LOCALHOST:5037]</div>
           </div>
         </div>
@@ -151,26 +164,29 @@
           <p class="panel-desc">Force immediate component query loops or clear frame buffer patterns to inspect panel performance manually.</p>
           
           <div class="action-matrix">
-            <button class="matrix-btn" disabled>
+            <button class="matrix-btn test-btn" data-test="cpu">
               <span class="matrix-icon">🛡️</span>
               <strong class="matrix-title">Automated Triage</strong>
               <span class="matrix-sub">Run full architecture scan</span>
             </button>
-            <button class="matrix-btn" disabled>
+            <button class="matrix-btn test-btn" data-test="memory">
               <span class="matrix-icon">⚡</span>
               <strong class="matrix-title">Image Flashing Block</strong>
               <span class="matrix-sub">Fastboot partitions script</span>
             </button>
-            <button class="matrix-btn" disabled>
+            <button class="matrix-btn test-btn" data-test="battery">
               <span class="matrix-icon">🔥</span>
               <strong class="matrix-title">Thermal Prime Loop</strong>
               <span class="matrix-sub">Stress SoC clusters</span>
             </button>
-            <button class="matrix-btn" disabled>
+            <button class="matrix-btn test-btn" data-test="storage">
               <span class="matrix-icon">🧠</span>
               <strong class="matrix-title">Neural Diagnostic Copilot</strong>
               <span class="matrix-sub">Analyze logic traces</span>
             </button>
+          </div>
+          <div id="resultsOutput" class="log-stream" style="margin-top:0.75rem;min-height:80px;max-height:120px;">
+            <div class="center-msg">Run a test to see results</div>
           </div>
         </div>
       </section>
@@ -178,5 +194,6 @@
     </main>
   </div>
 
+  <script src="renderer.js"></script>
 </body>
 </html>

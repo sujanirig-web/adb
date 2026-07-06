@@ -4,128 +4,147 @@ let telemetryInterval = null;
 let logcatInterval = null;
 
 // DOM Elements
-const adbStatus = document.getElementById('adbStatus');
-const deviceList = document.getElementById('deviceList');
+const adbLinkStatus = document.getElementById('adbLinkStatus');
+const deviceSelect = document.getElementById('deviceSelect');
 const scanBtn = document.getElementById('scanBtn');
-const refreshBtn = document.getElementById('refreshBtn');
+const connectionStatus = document.getElementById('connectionStatus');
+const selectedDeviceName = document.getElementById('selectedDeviceName');
 
 // Device Info Elements
-const manufacturerEl = document.getElementById('manufacturer');
 const modelEl = document.getElementById('model');
 const androidVersionEl = document.getElementById('androidVersion');
-const buildNumberEl = document.getElementById('buildNumber');
-const securityPatchEl = document.getElementById('securityPatch');
-const bootloaderEl = document.getElementById('bootloader');
+const deviceStatus = document.getElementById('deviceStatus');
 
 // Telemetry Elements
 const cpuUsageEl = document.getElementById('cpuUsage');
 const memoryUsageEl = document.getElementById('memoryUsage');
 const batteryLevelEl = document.getElementById('batteryLevel');
 const temperatureEl = document.getElementById('temperature');
+const healthIndexEl = document.getElementById('healthIndex');
+const healthBarEl = document.getElementById('healthBar');
+const deviceCountEl = document.getElementById('deviceCount');
+const passFailEl = document.getElementById('passFail');
+const linkStatusEl = document.getElementById('linkStatus');
 
 // Logcat Elements
 const logcatOutput = document.getElementById('logcatOutput');
 const logFilter = document.getElementById('logFilter');
-const clearLogcatBtn = document.getElementById('clearLogcat');
-const refreshLogcatBtn = document.getElementById('refreshLogcat');
+const clearLogcatBtn = document.getElementById('clearLogcatBtn');
+const refreshLogcatBtn = document.getElementById('refreshLogcatBtn');
 const resultsOutput = document.getElementById('resultsOutput');
 
 // Check if electronAPI is available
 if (!window.electronAPI) {
-    console.error('electronAPI not found! Make sure preload.js is loaded.');
+    console.error('❌ electronAPI not found!');
+} else {
+    console.log('✅ electronAPI found!');
 }
 
 // Check ADB on load
 window.addEventListener('DOMContentLoaded', async () => {
-    console.log('App loaded, checking ADB...');
+    console.log('🚀 App loaded, checking ADB...');
     await checkAdb();
     await scanDevices();
     
     // Auto-refresh every 5 seconds
-    setInterval(scanDevices, 5000);
+    setInterval(async () => {
+        await scanDevices();
+    }, 5000);
 });
 
 // Check ADB
 async function checkAdb() {
     try {
+        console.log('🔍 Checking ADB...');
         const result = await window.electronAPI.checkAdb();
+        console.log('📊 ADB check result:', result);
+        
         if (result.installed) {
-            adbStatus.textContent = `ADB: v${result.version}`;
-            adbStatus.className = 'status online';
-            console.log('ADB found:', result.version);
+            adbLinkStatus.textContent = 'ONLINE';
+            adbLinkStatus.className = 'link-status text-emerald';
+            document.getElementById('adbVersion').textContent = `v${result.version}`;
+            console.log('✅ ADB found:', result.version);
         } else {
-            adbStatus.textContent = 'ADB: Not Found';
-            adbStatus.className = 'status offline';
-            console.warn('ADB not found:', result.error);
+            adbLinkStatus.textContent = 'OFFLINE';
+            adbLinkStatus.className = 'link-status text-rose';
+            console.warn('⚠️ ADB not found:', result.error);
         }
     } catch (error) {
-        adbStatus.textContent = 'ADB: Error';
-        adbStatus.className = 'status offline';
-        console.error('Error checking ADB:', error);
+        adbLinkStatus.textContent = 'ERROR';
+        adbLinkStatus.className = 'link-status text-rose';
+        console.error('❌ Error checking ADB:', error);
     }
 }
 
 // Scan for devices
 async function scanDevices() {
-    console.log('Scanning for devices...');
+    console.log('🔍 Scanning for devices...');
+    
     try {
         const result = await window.electronAPI.getDevices();
-        console.log('Scan result:', result);
+        console.log('📊 Scan result:', result);
         
-        if (!result.success) {
-            deviceList.innerHTML = `<p class="placeholder">Error: ${result.error}</p>`;
+        if (!result || !result.success) {
+            deviceSelect.innerHTML = '<option value="none">⚠️ [No Connection Detected]</option>';
             return;
         }
         
-        if (result.devices.length === 0) {
-            deviceList.innerHTML = '<p class="placeholder">No devices connected</p>';
+        // Update device select dropdown
+        if (!result.devices || result.devices.length === 0) {
+            deviceSelect.innerHTML = '<option value="none">⚠️ [No Connection Detected]</option>';
             selectedDevice = null;
             clearDeviceInfo();
             stopTelemetry();
             stopLogcat();
+            if (connectionStatus) {
+                connectionStatus.textContent = 'IDLE';
+                connectionStatus.className = 'text-dark';
+            }
+            if (selectedDeviceName) {
+                selectedDeviceName.textContent = 'None';
+            }
             return;
         }
         
-        // Render devices
-        deviceList.innerHTML = result.devices.map(device => `
-            <div class="device-item ${selectedDevice?.id === device.id ? 'selected' : ''}" 
-                 data-device-id="${device.id}">
-                <div class="device-name">${device.model || device.product || 'Unknown'}</div>
-                <div class="device-id">${device.id}</div>
-                <div style="font-size:11px;color:#64748b;">${device.status}</div>
-            </div>
-        `).join('');
-        
-        // Add click handlers
-        document.querySelectorAll('.device-item').forEach(el => {
-            el.addEventListener('click', () => {
-                const deviceId = el.dataset.deviceId;
-                const device = result.devices.find(d => d.id === deviceId);
-                if (device) {
-                    selectDevice(device);
-                }
-            });
+        // Populate dropdown
+        let options = '';
+        result.devices.forEach(device => {
+            const name = device.model || device.product || device.id;
+            options += `<option value="${device.id}">${name} (${device.status})</option>`;
         });
+        deviceSelect.innerHTML = options;
         
-        // Auto-select first device if none selected
+        // Auto-select first device
         if (!selectedDevice && result.devices.length > 0) {
             selectDevice(result.devices[0]);
         }
+        
+        // Update status
+        if (connectionStatus) {
+            connectionStatus.textContent = 'ACTIVE';
+            connectionStatus.className = 'text-emerald';
+        }
+        if (linkStatusEl) {
+            linkStatusEl.textContent = 'Link Online';
+            linkStatusEl.className = 'text-emerald';
+        }
+        if (deviceCountEl) {
+            deviceCountEl.textContent = `${result.devices.length} Devices`;
+        }
+        
     } catch (error) {
-        console.error('Error scanning devices:', error);
-        deviceList.innerHTML = `<p class="placeholder">Error: ${error.message}</p>`;
+        console.error('❌ Error scanning devices:', error);
     }
 }
 
 // Select device
 async function selectDevice(device) {
-    console.log('Selected device:', device);
+    console.log('🎯 Selected device:', device);
     selectedDevice = device;
     
-    // Update UI
-    document.querySelectorAll('.device-item').forEach(el => {
-        el.classList.toggle('selected', el.dataset.deviceId === device.id);
-    });
+    if (selectedDeviceName) {
+        selectedDeviceName.textContent = device.model || device.product || device.id;
+    }
     
     // Load device info
     await loadDeviceInfo(device.id);
@@ -139,69 +158,89 @@ async function selectDevice(device) {
 
 // Load device info
 async function loadDeviceInfo(deviceId) {
-    console.log('Loading device info for:', deviceId);
+    console.log('📊 Loading device info for:', deviceId);
     try {
         const info = await window.electronAPI.getDeviceInfo(deviceId);
-        console.log('Device info:', info);
+        console.log('📊 Device info received:', info);
         
-        // Update UI with parsed info
-        const updateField = (key, value) => {
-            const el = document.getElementById(key);
-            if (el) el.textContent = value || 'Unknown';
-        };
+        if (modelEl) {
+            modelEl.textContent = info?.model?.output?.trim() || 'Unknown Device';
+            modelEl.className = 'card-value-large';
+        }
         
-        updateField('manufacturer', info?.manufacturer?.output?.trim() || 'Unknown');
-        updateField('model', info?.model?.output?.trim() || 'Unknown');
-        updateField('androidVersion', info?.androidVersion?.output?.trim() || 'Unknown');
-        updateField('buildNumber', info?.buildNumber?.output?.trim() || 'Unknown');
-        updateField('securityPatch', info?.securityPatch?.output?.trim() || 'Unknown');
-        updateField('bootloader', info?.bootloader?.output?.trim() || 'Unknown');
+        if (androidVersionEl) {
+            androidVersionEl.textContent = `OS: ${info?.androidVersion?.output?.trim() || 'Unknown'}`;
+        }
+        
+        if (deviceStatus) {
+            deviceStatus.textContent = 'Device Connected';
+            deviceStatus.className = 'badge online';
+        }
         
         // Parse memory info
         if (info?.memory?.output) {
-            const memMatch = info.memory.output.match(/MemTotal:\s+(\d+)\s+kB/);
+            const memMatch = info.memory.output.match(/MemTotal:\s+(\d+)/);
             if (memMatch) {
                 const memGB = (parseInt(memMatch[1]) / 1024 / 1024).toFixed(2);
                 memoryUsageEl.textContent = `${memGB} GB`;
+                document.getElementById('memoryStatus').textContent = 'Active';
             }
         }
         
         // Get battery info
         const battery = await window.electronAPI.getBatteryInfo(deviceId);
-        if (battery && battery.level) {
-            batteryLevelEl.textContent = `${battery.level}%`;
+        console.log('🔋 Battery info:', battery);
+        
+        if (battery) {
+            if (battery.level !== undefined) {
+                const level = parseInt(battery.level);
+                batteryLevelEl.textContent = `${level}%`;
+                document.getElementById('batteryStatus').textContent = `${level}% Charged`;
+                
+                // Update health index
+                const health = level;
+                healthIndexEl.textContent = `${health}%`;
+                if (healthBarEl) {
+                    healthBarEl.style.width = `${health}%`;
+                    healthBarEl.style.backgroundColor = health > 70 ? '#34d399' : health > 40 ? '#fbbf24' : '#f87171';
+                }
+            }
             if (battery.temperature) {
                 const tempC = parseInt(battery.temperature) / 10;
                 temperatureEl.textContent = `${tempC}°C`;
+                document.getElementById('tempStatus').textContent = `${tempC}°C`;
             }
         }
+        
     } catch (error) {
-        console.error('Error loading device info:', error);
+        console.error('❌ Error loading device info:', error);
     }
 }
 
 // Start telemetry
 function startTelemetry(deviceId) {
     stopTelemetry();
-    console.log('Starting telemetry for:', deviceId);
+    console.log('📈 Starting telemetry for:', deviceId);
     
     telemetryInterval = setInterval(async () => {
         try {
             const data = await window.electronAPI.getTelemetry(deviceId);
             if (data && data.cpuUsage !== undefined) {
-                cpuUsageEl.textContent = `${data.cpuUsage}%`;
+                const usage = data.cpuUsage;
+                cpuUsageEl.textContent = `${usage}%`;
+                document.getElementById('cpuStatus').textContent = `${usage}% Load`;
                 
                 // Color code
-                if (data.cpuUsage > 80) {
+                if (usage > 80) {
                     cpuUsageEl.style.color = '#f87171';
-                } else if (data.cpuUsage > 60) {
+                } else if (usage > 60) {
                     cpuUsageEl.style.color = '#fbbf24';
                 } else {
                     cpuUsageEl.style.color = '#34d399';
                 }
             }
         } catch (error) {
-            console.error('Error getting telemetry:', error);
+            console.error('❌ Error getting telemetry:', error);
         }
     }, 2000);
 }
@@ -217,7 +256,7 @@ function stopTelemetry() {
 // Start logcat
 function startLogcat(deviceId) {
     stopLogcat();
-    console.log('Starting logcat for:', deviceId);
+    console.log('📋 Starting logcat for:', deviceId);
     refreshLogcat(deviceId);
     
     logcatInterval = setInterval(() => {
@@ -233,11 +272,9 @@ async function refreshLogcat(deviceId) {
         
         if (result.success && result.logs) {
             const lines = result.logs.split('\n').filter(line => line.trim());
-            // Show last 50 lines
             const displayLines = lines.slice(-50);
             
             logcatOutput.innerHTML = displayLines.map(line => {
-                // Color code based on log level
                 let level = 'I';
                 if (line.includes(' E ')) level = 'E';
                 else if (line.includes(' W ')) level = 'W';
@@ -249,11 +286,11 @@ async function refreshLogcat(deviceId) {
             }).join('');
             
             if (displayLines.length === 0) {
-                logcatOutput.innerHTML = '<p class="placeholder">No logs available</p>';
+                logcatOutput.innerHTML = '<div class="center-msg">No logs available</div>';
             }
         }
     } catch (error) {
-        console.error('Error getting logcat:', error);
+        console.error('❌ Error getting logcat:', error);
     }
 }
 
@@ -267,25 +304,45 @@ function stopLogcat() {
 
 // Clear device info
 function clearDeviceInfo() {
-    ['manufacturer', 'model', 'androidVersion', 'buildNumber', 'securityPatch', 'bootloader']
-        .forEach(id => {
-            const el = document.getElementById(id);
-            if (el) el.textContent = '-';
-        });
+    modelEl.textContent = 'NO DEVICE CONNECTED';
+    modelEl.className = 'card-value-large text-dark';
+    androidVersionEl.textContent = 'OS: --';
+    deviceStatus.textContent = 'Waiting for USB Hotplug';
+    deviceStatus.className = 'badge offline';
     
-    cpuUsageEl.textContent = '0%';
-    memoryUsageEl.textContent = '-';
-    batteryLevelEl.textContent = '-';
-    temperatureEl.textContent = '-';
+    cpuUsageEl.textContent = '---';
+    cpuUsageEl.style.color = '#475569';
+    document.getElementById('cpuStatus').textContent = 'Device Offline';
+    
+    memoryUsageEl.textContent = '---';
+    document.getElementById('memoryStatus').textContent = 'Device Offline';
+    
+    batteryLevelEl.textContent = '---';
+    document.getElementById('batteryStatus').textContent = 'Device Offline';
+    
+    temperatureEl.textContent = '---';
+    document.getElementById('tempStatus').textContent = 'Device Offline';
+    
+    healthIndexEl.textContent = '0%';
+    if (healthBarEl) {
+        healthBarEl.style.width = '0%';
+        healthBarEl.style.backgroundColor = '#475569';
+    }
+    
+    deviceCountEl.textContent = '0 Devices';
+    passFailEl.textContent = '0 Pass // 0 Fail';
+    linkStatusEl.textContent = 'Link Offline';
+    linkStatusEl.className = 'text-dark';
+    
+    logcatOutput.innerHTML = '<div class="center-msg">[NO ACTIVE LINK ON LOCALHOST:5037]</div>';
 }
 
 // Run diagnostic test
 async function runDiagnostic(testType) {
-    console.log('Running diagnostic test:', testType);
+    console.log('🔬 Running diagnostic test:', testType);
     
     if (!selectedDevice) {
-        resultsOutput.innerHTML = '<p class="placeholder">Please select a device first</p>';
-        alert('Please select a device first');
+        resultsOutput.innerHTML = '<div class="center-msg" style="color:#f87171;">⚠️ Please select a device first</div>';
         return;
     }
     
@@ -293,24 +350,24 @@ async function runDiagnostic(testType) {
     
     try {
         const result = await window.electronAPI.runDiagnostic(selectedDevice.id, testType);
-        console.log('Diagnostic result:', result);
+        console.log('📊 Diagnostic result:', result);
         
         if (result.success) {
             resultsOutput.innerHTML = `
-                <div style="color:#34d399;font-weight:bold;">✓ ${testType.toUpperCase()} Test Complete</div>
-                <div style="margin-top:8px;white-space:pre-wrap;font-size:12px;">${escapeHtml(result.output || 'Test passed')}</div>
+                <div style="color:#34d399;font-weight:bold;">✅ ${testType.toUpperCase()} Test Complete</div>
+                <div style="margin-top:4px;white-space:pre-wrap;font-size:11px;color:#94a3b8;">${escapeHtml(result.output || 'Test passed')}</div>
             `;
         } else {
             resultsOutput.innerHTML = `
-                <div style="color:#f87171;font-weight:bold;">✗ Test Failed</div>
-                <div style="margin-top:8px;">${escapeHtml(result.error || 'Unknown error')}</div>
+                <div style="color:#f87171;font-weight:bold;">❌ Test Failed</div>
+                <div style="margin-top:4px;color:#94a3b8;">${escapeHtml(result.error || 'Unknown error')}</div>
             `;
         }
     } catch (error) {
-        console.error('Error running diagnostic:', error);
+        console.error('❌ Error running diagnostic:', error);
         resultsOutput.innerHTML = `
-            <div style="color:#f87171;font-weight:bold;">✗ Error</div>
-            <div style="margin-top:8px;">${escapeHtml(error.message)}</div>
+            <div style="color:#f87171;font-weight:bold;">❌ Error</div>
+            <div style="margin-top:4px;color:#94a3b8;">${escapeHtml(error.message)}</div>
         `;
     }
 }
@@ -324,31 +381,39 @@ function escapeHtml(text) {
 }
 
 // Event Listeners
-console.log('Setting up event listeners...');
+console.log('🎯 Setting up event listeners...');
 
 // Scan button
 if (scanBtn) {
     scanBtn.addEventListener('click', () => {
-        console.log('Scan button clicked');
+        console.log('🔄 Scan button clicked');
         scanDevices();
     });
 }
 
-// Refresh button
-if (refreshBtn) {
-    refreshBtn.addEventListener('click', () => {
-        console.log('Refresh button clicked');
-        scanDevices();
+// Device select change
+if (deviceSelect) {
+    deviceSelect.addEventListener('change', async () => {
+        const deviceId = deviceSelect.value;
+        if (deviceId && deviceId !== 'none') {
+            const result = await window.electronAPI.getDevices();
+            if (result.success && result.devices) {
+                const device = result.devices.find(d => d.id === deviceId);
+                if (device) {
+                    selectDevice(device);
+                }
+            }
+        }
     });
 }
 
 // Clear logcat button
 if (clearLogcatBtn) {
     clearLogcatBtn.addEventListener('click', async () => {
-        console.log('Clear logcat button clicked');
+        console.log('🗑️ Clear logcat button clicked');
         if (selectedDevice) {
             await window.electronAPI.clearLogcat(selectedDevice.id);
-            logcatOutput.innerHTML = '<p class="placeholder">Logs cleared</p>';
+            logcatOutput.innerHTML = '<div class="center-msg">Logs cleared</div>';
         } else {
             alert('Please select a device first');
         }
@@ -358,7 +423,7 @@ if (clearLogcatBtn) {
 // Refresh logcat button
 if (refreshLogcatBtn) {
     refreshLogcatBtn.addEventListener('click', () => {
-        console.log('Refresh logcat button clicked');
+        console.log('🔄 Refresh logcat button clicked');
         if (selectedDevice) {
             refreshLogcat(selectedDevice.id);
         } else {
@@ -371,7 +436,7 @@ if (refreshLogcatBtn) {
 document.querySelectorAll('.test-btn').forEach(btn => {
     btn.addEventListener('click', () => {
         const testType = btn.dataset.test;
-        console.log('Test button clicked:', testType);
+        console.log('🔬 Test button clicked:', testType);
         runDiagnostic(testType);
     });
 });
@@ -379,7 +444,7 @@ document.querySelectorAll('.test-btn').forEach(btn => {
 // Log filter change
 if (logFilter) {
     logFilter.addEventListener('change', () => {
-        console.log('Log filter changed to:', logFilter.value);
+        console.log('📋 Log filter changed to:', logFilter.value);
         if (selectedDevice) {
             refreshLogcat(selectedDevice.id);
         }
@@ -388,9 +453,9 @@ if (logFilter) {
 
 // Cleanup on page unload
 window.addEventListener('beforeunload', () => {
-    console.log('Cleaning up...');
+    console.log('🧹 Cleaning up...');
     stopTelemetry();
     stopLogcat();
 });
 
-console.log('Renderer.js loaded successfully!');
+console.log('✅ Renderer.js loaded successfully!');
