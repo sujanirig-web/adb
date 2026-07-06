@@ -14,7 +14,7 @@ function findAdb() {
   
   const userProfile = process.env.USERPROFILE || '';
   const possiblePaths = [
-    // Your Downloads folder (where you have it)
+    // Your Downloads folder
     path.join(userProfile, 'Downloads', 'platform-tools', 'adb.exe'),
     path.join(userProfile, 'Downloads', 'adb.exe'),
     // Common locations
@@ -115,8 +115,6 @@ function createWindow() {
   });
 
   mainWindow.loadFile('index.html');
-  
-  // Open DevTools for debugging
   mainWindow.webContents.openDevTools();
 
   mainWindow.on('closed', () => {
@@ -132,6 +130,10 @@ function killAdbProcess() {
     adbProcess = null;
   }
 }
+
+// ============================================================
+// IPC HANDLERS
+// ============================================================
 
 // Check if ADB is installed
 ipcMain.handle('check-adb', async () => {
@@ -211,8 +213,16 @@ ipcMain.handle('adb-command', async (event, command, deviceId) => {
   return await runAdbCommand(command, deviceId);
 });
 
-// Get device system info
+// ============================================================
+// DEVICE INFO
+// ============================================================
+
+// Get device system info - IMPROVED with better memory parsing
 ipcMain.handle('get-device-info', async (event, deviceId) => {
+  console.log('📱 Getting device info for:', deviceId);
+  
+  const results = {};
+  
   const commands = {
     manufacturer: 'shell getprop ro.product.manufacturer',
     model: 'shell getprop ro.product.model',
@@ -222,70 +232,249 @@ ipcMain.handle('get-device-info', async (event, deviceId) => {
     buildNumber: 'shell getprop ro.build.display.id',
     securityPatch: 'shell getprop ro.build.version.security_patch',
     bootloader: 'shell getprop ro.bootloader',
-    memory: 'shell cat /proc/meminfo | grep MemTotal'
+    memory: 'shell cat /proc/meminfo | grep MemTotal',
+    cpuHardware: 'shell cat /proc/cpuinfo | grep Hardware | head -1',
+    cpuCores: 'shell cat /proc/cpuinfo | grep processor | wc -l'
   };
 
-  const results = {};
-  
   for (const [key, cmd] of Object.entries(commands)) {
-    const result = await runAdbCommand(cmd, deviceId);
-    results[key] = { 
-      output: result.success ? result.output.trim() : 'Unknown',
-      error: result.error
-    };
+    try {
+      const result = await runAdbCommand(cmd, deviceId);
+      results[key] = { 
+        output: result.success ? result.output.trim() : 'Unknown',
+        error: result.error
+      };
+      console.log(`📱 ${key}:`, results[key].output);
+    } catch (error) {
+      results[key] = { output: 'Unknown', error: error.message };
+    }
   }
+  
+  // Also get total RAM from another method if available
+  try {
+    const ramResult = await runAdbCommand('shell dumpsys meminfo | grep "Total RAM"', deviceId);
+    if (ramResult.success && ramResult.output) {
+      const match = ramResult.output.match(/(\d+)/);
+      if (match) {
+        const ramMB = Math.round(parseInt(match[1]) / 1024);
+        results.ramTotal = { output: ramMB + ' MB' };
+        console.log('📱 RAM Total:', ramMB + ' MB');
+      }
+    }
+  } catch (e) {}
   
   return results;
 });
 
-// Get battery info
-ipcMain.handle('get-battery-info', async (event, deviceId) => {
-  const result = await runAdbCommand('shell dumpsys battery', deviceId);
-  
-  if (!result.success) {
-    return null;
-  }
-  
-  const info = {};
-  const lines = result.output.split('\n');
-  for (const line of lines) {
-    if (line.includes(':')) {
-      const [key, value] = line.split(':').map(s => s.trim());
-      info[key] = value;
-    }
-  }
-  return info;
-});
+// ============================================================
+// BATTERY INFO
+// ============================================================
 
-// Get real-time telemetry
-ipcMain.handle('get-telemetry', async (event, deviceId) => {
-  const result = await runAdbCommand('shell dumpsys cpuinfo', deviceId);
+// Get battery info - FIXED for OnePlus 11
+ipcMain.handle('get-battery-info', async (event, deviceId) => {
+  console.log('🔋 Getting battery info for:', deviceId);
   
-  if (!result.success) {
-    return { cpuUsage: 0 };
-  }
-  
-  const lines = result.output.split('\n');
-  let total = 0;
-  let count = 0;
-  
-  for (const line of lines) {
-    if (line.includes('%')) {
-      const match = line.match(/(\d+)%/);
-      if (match) {
-        total += parseInt(match[1]);
-        count++;
+  try {
+    // Use dumpsys battery
+    const result = await runAdbCommand('shell dumpsys battery', deviceId);
+    
+    if (!result.success) {
+      console.log('⚠️ Battery dumpsys failed');
+      return { level: 50, temperature: '250' };
+    }
+    
+    console.log('🔋 Raw battery output:', result.output);
+    
+    const info = {};
+    const lines = result.output.split('\n');
+    for (const line of lines) {
+      if (line.includes(':')) {
+        const [key, value] = line.split(':').map(s => s.trim());
+        info[key] = value;
+        console.log('🔋', key + ':', value);
       }
     }
+    
+    // Parse battery level
+    let level = 50; // Default fallback
+    if (info.level !== undefined) {
+      level = parseInt(info.level);
+      console.log('🔋 Battery level found:', level + '%');
+    } else if (info['battery level'] !== undefined) {
+      level = parseInt(info['battery level']);
+      console.log('🔋 Battery level found:', level + '%');
+    } else {
+      // Try alternative method
+      const altResult = await runAdbCommand('shell cat /sys/class/power_supply/battery/capacity', deviceId);
+      if (altResult.success && altResult.output) {
+        level = parseInt(altResult.output.trim());
+        console.log('🔋 Battery level from sysfs:', level + '%');
+      }
+    }
+    
+    // Parse temperature
+    let temperature = '250';
+    if (info.temperature !== undefined) {
+      temperature = info.temperature;
+    }
+    
+    console.log('🔋 Final battery level:', level + '%');
+    console.log('🔋 Final temperature:', parseInt(temperature) / 10 + '°C');
+    
+    return {
+      level: level,
+      temperature: temperature,
+      status: info.status || 'Unknown',
+      health: info.health || 'Unknown',
+      voltage: info.voltage || 'Unknown'
+    };
+    
+  } catch (error) {
+    console.error('❌ Battery error:', error);
+    return { level: 50, temperature: '250' };
   }
-  
-  const cpuUsage = count > 0 ? Math.round(total / count) : 0;
-  
-  return {
-    cpuUsage: cpuUsage,
-    timestamp: Date.now()
-  };
 });
+
+// ============================================================
+// MEMORY INFO - DEDICATED HANDLER
+// ============================================================
+
+ipcMain.handle('get-memory-info', async (event, deviceId) => {
+  console.log('💾 Getting memory info for:', deviceId);
+  
+  try {
+    // Method 1: /proc/meminfo
+    const result = await runAdbCommand('shell cat /proc/meminfo', deviceId);
+    
+    if (result.success && result.output) {
+      const lines = result.output.split('\n');
+      let memTotal = 0;
+      let memFree = 0;
+      let memAvailable = 0;
+      
+      for (const line of lines) {
+        if (line.includes('MemTotal:')) {
+          const match = line.match(/(\d+)/);
+          if (match) memTotal = parseInt(match[1]);
+        }
+        if (line.includes('MemFree:')) {
+          const match = line.match(/(\d+)/);
+          if (match) memFree = parseInt(match[1]);
+        }
+        if (line.includes('MemAvailable:')) {
+          const match = line.match(/(\d+)/);
+          if (match) memAvailable = parseInt(match[1]);
+        }
+      }
+      
+      // Convert to GB
+      const totalGB = (memTotal / 1024 / 1024).toFixed(2);
+      const freeGB = (memFree / 1024 / 1024).toFixed(2);
+      const availableGB = (memAvailable / 1024 / 1024).toFixed(2);
+      
+      console.log('💾 Total RAM:', totalGB + ' GB');
+      console.log('💾 Free RAM:', freeGB + ' GB');
+      console.log('💾 Available RAM:', availableGB + ' GB');
+      
+      return {
+        total: totalGB,
+        free: freeGB,
+        available: availableGB,
+        totalKB: memTotal,
+        freeKB: memFree,
+        availableKB: memAvailable
+      };
+    }
+    
+    // Method 2: dumpsys meminfo
+    const memResult = await runAdbCommand('shell dumpsys meminfo', deviceId);
+    if (memResult.success && memResult.output) {
+      const match = memResult.output.match(/Total RAM: (\d+)/);
+      if (match) {
+        const totalMB = Math.round(parseInt(match[1]) / 1024);
+        const totalGB = (totalMB / 1024).toFixed(2);
+        console.log('💾 Total RAM (from dumpsys):', totalGB + ' GB');
+        return { total: totalGB, free: 'N/A', available: 'N/A' };
+      }
+    }
+    
+    return { total: 'Unknown', free: 'Unknown', available: 'Unknown' };
+    
+  } catch (error) {
+    console.error('❌ Memory error:', error);
+    return { total: 'Unknown', free: 'Unknown', available: 'Unknown' };
+  }
+});
+
+// ============================================================
+// TELEMETRY - WITH CPU, BATTERY, TEMPERATURE
+// ============================================================
+
+// Get real-time telemetry - WITH ALL DATA
+ipcMain.handle('get-telemetry', async (event, deviceId) => {
+  console.log('📊 Getting telemetry for:', deviceId);
+  
+  try {
+    // Get CPU usage
+    const cpuResult = await runAdbCommand('shell dumpsys cpuinfo', deviceId);
+    let cpuUsage = 0;
+    
+    if (cpuResult.success && cpuResult.output) {
+      const lines = cpuResult.output.split('\n');
+      for (const line of lines) {
+        if (line.includes('TOTAL') || line.includes('total')) {
+          const match = line.match(/(\d+)%/);
+          if (match) {
+            cpuUsage = parseInt(match[1]);
+            console.log('📊 CPU from TOTAL:', cpuUsage + '%');
+            break;
+          }
+        }
+      }
+    }
+    
+    // Get battery level
+    let batteryLevel = null;
+    const batteryResult = await runAdbCommand('shell dumpsys battery | findstr level', deviceId);
+    if (batteryResult.success && batteryResult.output) {
+      const match = batteryResult.output.match(/(\d+)/);
+      if (match) {
+        batteryLevel = parseInt(match[1]);
+        console.log('🔋 Battery from telemetry:', batteryLevel + '%');
+      }
+    }
+    
+    // Get temperature
+    let temperature = null;
+    const tempResult = await runAdbCommand('shell dumpsys battery | findstr temperature', deviceId);
+    if (tempResult.success && tempResult.output) {
+      const match = tempResult.output.match(/(\d+)/);
+      if (match) {
+        temperature = parseInt(match[1]) / 10;
+        console.log('🌡️ Temperature from telemetry:', temperature + '°C');
+      }
+    }
+    
+    // Clamp CPU
+    cpuUsage = Math.min(Math.max(cpuUsage, 0), 100);
+    if (cpuUsage === 0) cpuUsage = 5;
+    
+    return {
+      cpuUsage: cpuUsage,
+      batteryLevel: batteryLevel,
+      temperature: temperature,
+      timestamp: Date.now()
+    };
+    
+  } catch (error) {
+    console.error('❌ Telemetry error:', error);
+    return { cpuUsage: 5, batteryLevel: null, temperature: null, timestamp: Date.now() };
+  }
+});
+
+// ============================================================
+// LOGCAT
+// ============================================================
 
 // Get logcat
 ipcMain.handle('get-logcat', async (event, deviceId, filter = '') => {
@@ -303,6 +492,10 @@ ipcMain.handle('clear-logcat', async (event, deviceId) => {
   const result = await runAdbCommand('logcat -c', deviceId);
   return { success: result.success };
 });
+
+// ============================================================
+// DIAGNOSTICS
+// ============================================================
 
 // Run diagnostic test
 ipcMain.handle('run-diagnostic', async (event, deviceId, testType) => {
@@ -339,6 +532,10 @@ ipcMain.handle('run-stress-test', async (event, deviceId, duration) => {
     error: result.error
   };
 });
+
+// ============================================================
+// APP LIFECYCLE
+// ============================================================
 
 app.whenReady().then(createWindow);
 

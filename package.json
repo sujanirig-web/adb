@@ -1,12 +1,14 @@
 {
   "name": "android-diagnostic-tool",
   "version": "1.0.0",
-  "description": "Android Diagnostic Tool for Windows",
+  "description": "Android Diagnostic Tool for OnePlus 11 and other Android devices",
   "main": "main.js",
   "scripts": {
     "start": "electron ."
   },
   "devDependencies": {
     "electron": "^28.3.3"
-  }
+  },
+  "author": "ChipTech",
+  "license": "MIT"
 }

@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getDeviceInfo: (deviceId) => ipcRenderer.invoke('get-device-info', deviceId),
   getBatteryInfo: (deviceId) => ipcRenderer.invoke('get-battery-info', deviceId),
   getTelemetry: (deviceId) => ipcRenderer.invoke('get-telemetry', deviceId),
+  getMemoryInfo: (deviceId) => ipcRenderer.invoke('get-memory-info', deviceId),
   
   // Logcat
   getLogcat: (deviceId, filter) => ipcRenderer.invoke('get-logcat', deviceId, filter),

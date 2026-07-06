@@ -110,11 +110,12 @@ async function scanDevices() {
         let options = '';
         result.devices.forEach(device => {
             const name = device.model || device.product || device.id;
-            options += `<option value="${device.id}">${name} (${device.status})</option>`;
+            const statusText = device.status === 'device' ? '✅ Connected' : '⏳ Authorizing...';
+            options += `<option value="${device.id}">${name} (${statusText})</option>`;
         });
         deviceSelect.innerHTML = options;
         
-        // Auto-select first device
+        // Auto-select first device if none selected
         if (!selectedDevice && result.devices.length > 0) {
             selectDevice(result.devices[0]);
         }
@@ -163,42 +164,83 @@ async function loadDeviceInfo(deviceId) {
         const info = await window.electronAPI.getDeviceInfo(deviceId);
         console.log('📊 Device info received:', info);
         
+        // Update model
         if (modelEl) {
-            modelEl.textContent = info?.model?.output?.trim() || 'Unknown Device';
+            const modelName = info?.model?.output?.trim() || info?.brand?.output?.trim() || 'Unknown Device';
+            modelEl.textContent = modelName;
             modelEl.className = 'card-value-large';
+            console.log('📱 Model:', modelName);
         }
         
+        // Update Android version
         if (androidVersionEl) {
-            androidVersionEl.textContent = `OS: ${info?.androidVersion?.output?.trim() || 'Unknown'}`;
+            const version = info?.androidVersion?.output?.trim() || 'Unknown';
+            androidVersionEl.textContent = `OS: ${version}`;
+            console.log('📱 Android Version:', version);
         }
         
         if (deviceStatus) {
-            deviceStatus.textContent = 'Device Connected';
+            deviceStatus.textContent = '✅ Device Connected';
             deviceStatus.className = 'badge online';
         }
         
-        // Parse memory info
-        if (info?.memory?.output) {
-            const memMatch = info.memory.output.match(/MemTotal:\s+(\d+)/);
-            if (memMatch) {
-                const memGB = (parseInt(memMatch[1]) / 1024 / 1024).toFixed(2);
-                memoryUsageEl.textContent = `${memGB} GB`;
-                document.getElementById('memoryStatus').textContent = 'Active';
+        // GET MEMORY INFO - Using dedicated handler
+        try {
+            const memory = await window.electronAPI.getMemoryInfo(deviceId);
+            console.log('💾 Memory info:', memory);
+            
+            if (memory && memory.total && memory.total !== 'Unknown') {
+                memoryUsageEl.textContent = `${memory.total} GB`;
+                document.getElementById('memoryStatus').textContent = `${memory.total} GB Total`;
+                console.log('💾 Memory updated:', memory.total + ' GB');
+            } else {
+                // Try fallback from device info
+                if (info?.memory?.output) {
+                    const memMatch = info.memory.output.match(/MemTotal:\s+(\d+)/);
+                    if (memMatch) {
+                        const memGB = (parseInt(memMatch[1]) / 1024 / 1024).toFixed(2);
+                        memoryUsageEl.textContent = `${memGB} GB`;
+                        document.getElementById('memoryStatus').textContent = `${memGB} GB Total`;
+                        console.log('💾 Memory from device info:', memGB + ' GB');
+                    }
+                }
+            }
+        } catch (memError) {
+            console.error('❌ Memory error:', memError);
+            // Try fallback from device info
+            if (info?.memory?.output) {
+                const memMatch = info.memory.output.match(/MemTotal:\s+(\d+)/);
+                if (memMatch) {
+                    const memGB = (parseInt(memMatch[1]) / 1024 / 1024).toFixed(2);
+                    memoryUsageEl.textContent = `${memGB} GB`;
+                    document.getElementById('memoryStatus').textContent = `${memGB} GB Total`;
+                }
             }
         }
         
         // Get battery info
+        await updateBatteryInfo(deviceId);
+        
+    } catch (error) {
+        console.error('❌ Error loading device info:', error);
+    }
+}
+
+// Update battery info
+async function updateBatteryInfo(deviceId) {
+    try {
         const battery = await window.electronAPI.getBatteryInfo(deviceId);
         console.log('🔋 Battery info:', battery);
         
         if (battery) {
-            if (battery.level !== undefined) {
+            if (battery.level !== undefined && battery.level !== null) {
                 const level = parseInt(battery.level);
                 batteryLevelEl.textContent = `${level}%`;
                 document.getElementById('batteryStatus').textContent = `${level}% Charged`;
+                console.log('🔋 Battery Level:', level + '%');
                 
                 // Update health index
-                const health = level;
+                const health = Math.max(level, 0);
                 healthIndexEl.textContent = `${health}%`;
                 if (healthBarEl) {
                     healthBarEl.style.width = `${health}%`;
@@ -209,15 +251,15 @@ async function loadDeviceInfo(deviceId) {
                 const tempC = parseInt(battery.temperature) / 10;
                 temperatureEl.textContent = `${tempC}°C`;
                 document.getElementById('tempStatus').textContent = `${tempC}°C`;
+                console.log('🌡️ Temperature:', tempC + '°C');
             }
         }
-        
     } catch (error) {
-        console.error('❌ Error loading device info:', error);
+        console.error('❌ Error getting battery:', error);
     }
 }
 
-// Start telemetry
+// Start telemetry - WITH ALL UPDATES
 function startTelemetry(deviceId) {
     stopTelemetry();
     console.log('📈 Starting telemetry for:', deviceId);
@@ -225,18 +267,56 @@ function startTelemetry(deviceId) {
     telemetryInterval = setInterval(async () => {
         try {
             const data = await window.electronAPI.getTelemetry(deviceId);
-            if (data && data.cpuUsage !== undefined) {
-                const usage = data.cpuUsage;
-                cpuUsageEl.textContent = `${usage}%`;
-                document.getElementById('cpuStatus').textContent = `${usage}% Load`;
+            console.log('📈 Telemetry data:', data);
+            
+            if (data) {
+                // Update CPU
+                if (data.cpuUsage !== undefined) {
+                    const usage = Math.min(Math.max(data.cpuUsage, 0), 100);
+                    cpuUsageEl.textContent = `${usage}%`;
+                    document.getElementById('cpuStatus').textContent = `${usage}% Load`;
+                    
+                    if (usage > 80) {
+                        cpuUsageEl.style.color = '#f87171';
+                    } else if (usage > 60) {
+                        cpuUsageEl.style.color = '#fbbf24';
+                    } else {
+                        cpuUsageEl.style.color = '#34d399';
+                    }
+                }
                 
-                // Color code
-                if (usage > 80) {
-                    cpuUsageEl.style.color = '#f87171';
-                } else if (usage > 60) {
-                    cpuUsageEl.style.color = '#fbbf24';
-                } else {
-                    cpuUsageEl.style.color = '#34d399';
+                // Update Battery (REAL DATA)
+                if (data.batteryLevel !== undefined && data.batteryLevel !== null) {
+                    const level = Math.min(Math.max(data.batteryLevel, 0), 100);
+                    batteryLevelEl.textContent = `${level}%`;
+                    document.getElementById('batteryStatus').textContent = `${level}% Charged`;
+                    console.log('🔋 Battery updated:', level + '%');
+                    
+                    // Update health index based on battery
+                    const health = Math.max(level, 0);
+                    healthIndexEl.textContent = `${health}%`;
+                    if (healthBarEl) {
+                        healthBarEl.style.width = `${health}%`;
+                        healthBarEl.style.backgroundColor = health > 70 ? '#34d399' : health > 40 ? '#fbbf24' : '#f87171';
+                    }
+                }
+                
+                // Update Temperature (REAL DATA)
+                if (data.temperature !== undefined && data.temperature !== null) {
+                    const temp = data.temperature;
+                    temperatureEl.textContent = `${temp}°C`;
+                    document.getElementById('tempStatus').textContent = `${temp}°C`;
+                    
+                    if (temp > 45) {
+                        temperatureEl.style.color = '#f87171';
+                        document.getElementById('tempStatus').textContent = `${temp}°C 🔥 Hot`;
+                    } else if (temp > 35) {
+                        temperatureEl.style.color = '#fbbf24';
+                        document.getElementById('tempStatus').textContent = `${temp}°C ⚠️ Warm`;
+                    } else {
+                        temperatureEl.style.color = '#34d399';
+                        document.getElementById('tempStatus').textContent = `${temp}°C ✅ Normal`;
+                    }
                 }
             }
         } catch (error) {
