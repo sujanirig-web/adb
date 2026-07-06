@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Android Repair Suite Dashboard</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <header class="main-header">
+    <div class="header-branding">
+      <div class="logo-icon">
+        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
+        </svg>
+      </div>
+      <div>
+        <h1 class="gradient-text">ANDROID REPAIR SUITE</h1>
+        <p class="monospace-sub">Workshop Station v2.6.4 // Standby Mode</p>
+      </div>
+    </div>
+
+    <div class="device-selector-wrapper">
+      <span class="selector-label">Device Input:</span>
+      <select class="device-select">
+        <option value="none">⚠️ [No Connection Detected]</option>
+      </select>
+      <span class="status-indicator disconnected">
+        <span class="solid-dot"></span>
+      </span>
+    </div>
+
+    <div class="header-actions">
+      <div class="adb-link-info">
+        <span class="link-label">ADB SHELL LINK:</span>
+        <span class="link-status text-rose">OFFLINE</span>
+      </div>
+      <button class="btn btn-connect">Initialize Link</button>
+    </div>
+  </header>
+
+  <div class="app-layout">
+    <aside class="sidebar">
+      <div class="nav-group">
+        <p class="nav-title">OPERATIONAL LABS</p>
+        
+        <button class="nav-item active">
+          <span>📊</span> Overview Dashboard
+        </button>
+        <button class="nav-item">
+          <span>📈</span> Real-Time Telemetry
+        </button>
+        <button class="nav-item">
+          <span>🛡️</span> One-Click Diagnostic
+        </button>
+        <button class="nav-item">
+          <span>🔥</span> Stability Stress Lab
+        </button>
+        <button class="nav-item">
+          <span>⚡</span> Odin / Fastboot Flash
+        </button>
+        <button class="nav-item">
+          <span>🧠</span> AI Neural Diagnostics
+        </button>
+        <button class="nav-item">
+          <span>📋</span> Professional Reports
+        </button>
+        <button class="nav-item">
+          <span>🎟️</span> Repair Tickets Queue
+        </button>
+        <button class="nav-item">
+          <span>⚙️</span> Station Config
+        </button>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="footer-row"><span>ADB Version:</span><strong>1.0.41</strong></div>
+        <div class="footer-row"><span>Fastboot binary:</span><strong class="text-emerald">FOUND</strong></div>
+        <div class="footer-row"><span>Active Lab Work:</span><strong class="text-dark">IDLE</strong></div>
+      </div>
+    </aside>
+
+    <main class="main-content">
+
+      <section class="grid-cards-3">
+        <div class="card bg-blur">
+          <p class="card-label">Connected Device Model</p>
+          <h3 class="card-value-large text-dark">NO DEVICE CONNECTED</h3>
+          <div class="card-footer-tags">
+            <span class="badge offline">Waiting for USB Hotplug</span>
+            <span class="card-sub-text">OS: --</span>
+          </div>
+        </div>
+
+        <div class="card bg-blur">
+          <p class="card-label">Health Assessment Index</p>
+          <h3 class="card-value-large font-numeric text-dark">0%</h3>
+          <div class="progress-bar-wrapper">
+            <div class="progress-bar" style="width: 0%;"></div>
+          </div>
+        </div>
+
+        <div class="card bg-blur">
+          <p class="card-label">Diagnostic Sweeps Today</p>
+          <h3 class="card-value-large">0 Devices</h3>
+          <div class="card-footer-split">
+            <span>0 Pass // 0 Fail</span>
+            <span class="text-dark">Link Offline</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="grid-cards-4">
+        <div class="mini-card">
+          <p class="card-label">CPU CORE LOAD</p>
+          <p class="mini-value text-dark">---</p>
+          <p class="card-sub-text">Device Offline</p>
+        </div>
+        <div class="mini-card">
+          <p class="card-label">BATTERY CAPACITY</p>
+          <p class="mini-value text-dark">---</p>
+          <p class="card-sub-text">Device Offline</p>
+        </div>
+        <div class="mini-card">
+          <p class="card-label">THERMAL CORE</p>
+          <p class="mini-value text-dark">---</p>
+          <p class="card-sub-text">Device Offline</p>
+        </div>
+        <div class="mini-card">
+          <p class="card-label">MEMORY POOL</p>
+          <p class="mini-value text-dark">---</p>
+          <p class="card-sub-text">Device Offline</p>
+        </div>
+      </section>
+
+      <section class="grid-panels-2">
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Live Device Kernel Stream</h3>
+          </div>
+          <div class="log-stream empty-state">
+            <div class="center-msg">[NO ACTIVE LINK ON LOCALHOST:5037]</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Hardware Layer Testing Overlay</h3>
+          </div>
+          <p class="panel-desc">Force immediate component query loops or clear frame buffer patterns to inspect panel performance manually.</p>
+          
+          <div class="action-matrix">
+            <button class="matrix-btn" disabled>
+              <span class="matrix-icon">🛡️</span>
+              <strong class="matrix-title">Automated Triage</strong>
+              <span class="matrix-sub">Run full architecture scan</span>
+            </button>
+            <button class="matrix-btn" disabled>
+              <span class="matrix-icon">⚡</span>
+              <strong class="matrix-title">Image Flashing Block</strong>
+              <span class="matrix-sub">Fastboot partitions script</span>
+            </button>
+            <button class="matrix-btn" disabled>
+              <span class="matrix-icon">🔥</span>
+              <strong class="matrix-title">Thermal Prime Loop</strong>
+              <span class="matrix-sub">Stress SoC clusters</span>
+            </button>
+            <button class="matrix-btn" disabled>
+              <span class="matrix-icon">🧠</span>
+              <strong class="matrix-title">Neural Diagnostic Copilot</strong>
+              <span class="matrix-sub">Analyze logic traces</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+</body>
+</html>
